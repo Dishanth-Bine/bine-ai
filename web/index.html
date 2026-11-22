@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BINE</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --panel: #ffffff; --text: #1d1d1b; --muted: #77756e;
+    --line: #e4e2db; --accent: #3b5bdb; --accent-text: #fff; --user: #eceae3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #16171a; --panel: #1f2125; --text: #ecebe6; --muted: #9a988f;
+            --line: #2e3036; --accent: #7b93ff; --accent-text: #0d0f14; --user: #2a2c31; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+         display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  .logo { width: 30px; height: 30px; border-radius: 9px; background: var(--accent); color: var(--accent-text);
+          display: grid; place-items: center; font-weight: 800; font-size: 15px; }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
+  header .meta { margin-left: auto; color: var(--muted); font-size: 13px; }
+  header button { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px;
+                  padding: 5px 10px; cursor: pointer; font: inherit; font-size: 13px; }
+  main { flex: 1; overflow-y: auto; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 24px 16px 8px; }
+  .empty { text-align: center; margin-top: 18vh; }
+  .empty .logo { width: 56px; height: 56px; font-size: 26px; border-radius: 16px; margin: 0 auto 14px; }
+  .empty h2 { margin: 0 0 6px; font-size: 26px; }
+  .empty p { color: var(--muted); margin: 0; }
+  .msg { margin: 18px 0; display: flex; gap: 12px; }
+  .msg.user { justify-content: flex-end; }
+  .msg.user .bubble { background: var(--user); padding: 10px 14px; border-radius: 16px; max-width: 80%; }
+  .msg.bot .logo { flex: none; width: 26px; height: 26px; font-size: 12px; border-radius: 8px; margin-top: 2px; }
+  .bubble { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cursor::after { content: "▍"; animation: blink 1s steps(1) infinite; color: var(--accent); }
+  @keyframes blink { 50% { opacity: 0; } }
+  footer { padding: 10px 16px 18px; }
+  form { max-width: 760px; margin: 0 auto; display: flex; gap: 8px; background: var(--panel);
+         border: 1px solid var(--line); border-radius: 16px; padding: 8px; }
+  textarea { flex: 1; border: 0; resize: none; background: transparent; color: var(--text); font: inherit;
+             padding: 6px 8px; outline: none; max-height: 200px; }
+  form button { background: var(--accent); color: var(--accent-text); border: 0; border-radius: 10px;
+                padding: 0 16px; font: inherit; font-weight: 600; cursor: pointer; }
+  form button:disabled { opacity: .5; cursor: default; }
+  .note { max-width: 760px; margin: 6px auto 0; text-align: center; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">B</div><h1>BINE</h1>
+  <span class="meta" id="meta"></span>
+  <button id="new">New chat</button>
+</header>
+<main id="scroll"><div class="wrap" id="log">
+  <div class="empty" id="empty"><div class="logo">B</div><h2>Hi, I'm BINE</h2><p>An AI trained from scratch. Ask me anything.</p></div>
+</div></main>
+<footer>
+  <form id="f"><textarea id="q" rows="1" placeholder="Message BINE..." autofocus></textarea><button id="send">Send</button></form>
+  <div class="note">BINE is a young model and can make mistakes.</div>
+</footer>
+<script>
+const log = document.getElementById('log'), q = document.getElementById('q'), send = document.getElementById('send');
+const scroll = document.getElementById('scroll');
+let history = [];
+
+fetch('/info').then(r => r.json()).then(i => {
+  document.getElementById('meta').textContent = `${i.params} params · ${i.device}` + (i.chat ? '' : ' · text mode');
+}).catch(() => {});
+
+function add(role, text) {
+  document.getElementById('empty')?.remove();
+  const row = document.createElement('div');
+  row.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+  if (role !== 'user') row.innerHTML = '<div class="logo">B</div>';
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  b.textContent = text;
+  row.appendChild(b);
+  log.appendChild(row);
+  scroll.scrollTop = scroll.scrollHeight;
+  return b;
+}
+
+async function ask(text) {
+  history.push({ role: 'user', content: text });
+  add('user', text);
+  const b = add('bot', '');
+  b.classList.add('cursor');
+  send.disabled = true;
+  let answer = '';
+  try {
+    const res = await fetch('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                       body: JSON.stringify({ messages: history.slice(-8) }) });
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split('\n\n'); buf = parts.pop();
+      for (const p of parts) {
+        const d = p.replace(/^data: /, '');
+        if (d === '[DONE]') continue;
+        answer += JSON.parse(d).t;
+        b.textContent = answer;
+        scroll.scrollTop = scroll.scrollHeight;
+      }
+    }
+  } catch (e) { b.textContent = 'Could not reach BINE. Is server.py running?'; }
+  b.classList.remove('cursor');
+  history.push({ role: 'assistant', content: answer.trim() });
+  send.disabled = false;
+  q.focus();
+}
+
+document.getElementById('f').onsubmit = e => {
+  e.preventDefault();
+  const t = q.value.trim();
+  if (!t || send.disabled) return;
+  q.value = ''; q.style.height = '';
+  ask(t);
+};
+q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); document.getElementById('f').requestSubmit(); } });
+q.addEventListener('input', () => { q.style.height = ''; q.style.height = q.scrollHeight + 'px'; });
+document.getElementById('new').onclick = () => { history = []; log.innerHTML = '<div class="empty" id="empty"><div class="logo">B</div><h2>Hi, I\'m BINE</h2><p>An AI trained from scratch. Ask me anything.</p></div>'; };
+</script>
+</body>
+</html>
